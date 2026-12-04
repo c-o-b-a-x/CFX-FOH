@@ -106,7 +106,7 @@ Check `which node` and adjust `ExecStart` in the unit file if Node is installed 
 ### Managed platforms
 
 - **Railway** — deploy the repo, set the env variables in the dashboard, start command `npm start`. One replica.
-- **Render** — use a **Background Worker** (not a Web Service), build `npm ci`, start `npm start`.
+- **Render** — this repo is set up as a free **Web Service** (Node) with `npm ci` / `npm start`. The bot serves `/health` and a free UptimeRobot HTTP monitor requests it every 5 minutes, because Render free web services sleep after 15 minutes without traffic. Free services get 750 shared instance hours per month; background workers are paid.
 - **Fly.io** — the repo includes a root `fly.toml` with no `app` key, so the Fly dashboard's GitHub launch UI can supply the app name/region. Deploy from the dashboard, then add secrets in the app's **Secrets** page. No public HTTP service is created. The CLI equivalent is in `deploy/fly.toml.example`.
 
 On every platform, set the variables from `.env.example` in the host's secret/environment settings rather than committing `.env`.
