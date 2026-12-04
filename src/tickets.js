@@ -22,10 +22,13 @@ const handledChannels = new Set();
 /** channels currently being prompted (guards create/update races) */
 const pendingChannels = new Set();
 let warnedAboutContentIntent = false;
+let orderQueue = null;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export function registerTicketHandlers(client) {
+export function registerTicketHandlers(client, queueService = null) {
+  orderQueue = queueService;
+
   client.on(Events.ChannelCreate, (channel) => {
     void handleChannelCreate(client, channel);
   });
@@ -355,12 +358,31 @@ async function submitOrder(session, message) {
     orderMessage = await orderChannel.send(payload);
   }
 
+  let queueResult = null;
+  if (!config.dryRun && orderQueue) {
+    const customer = message.member?.user ?? message.author;
+    try {
+      queueResult = await orderQueue.enqueue({
+        userId: session.submitterId ?? customer.id,
+        username: customer.tag ?? customer.username ?? '',
+        displayName: message.member?.displayName ?? customer.username ?? '',
+        ticketChannelId: session.channel.id,
+        ticketChannelName: session.channel.name,
+        joinedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      console.error(`[queue] Could not add #${session.channel.name}: ${error.message}`);
+    }
+  }
+
   await session.channel
     .send({
       embeds: [
         buildConfirmationEmbed({
           channelName: session.channel.name,
           orderUrl: orderMessage?.url,
+          queuePosition: queueResult?.position ?? null,
+          queuePriority: queueResult?.priority ?? false,
         }),
       ],
       allowedMentions: { parse: [] },
@@ -370,7 +392,8 @@ async function submitOrder(session, message) {
     });
 
   console.log(
-    `[order] Forwarded ${session.channel.name} (${attachmentList.length} attachment(s), ${files.length} uploaded)`,
+    `[order] Forwarded ${session.channel.name} (${attachmentList.length} attachment(s), ${files.length} uploaded)` +
+      (queueResult?.position ? ` — queue position #${queueResult.position}` : ''),
   );
 }
 

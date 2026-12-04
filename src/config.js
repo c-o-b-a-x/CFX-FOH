@@ -45,12 +45,21 @@ function parseNonNegativeNumber(value, fallback) {
 export const config = {
   token: raw('DISCORD_TOKEN'),
   orderChannelId: raw('ORDER_CHANNEL_ID'),
+  queueChannelId: raw('QUEUE_CHANNEL_ID') || raw('ORDER_CHANNEL_ID'),
   pingRoleIds: parseIdList(raw('PING_ROLE_IDS')),
   pingUserIds: parseIdList(raw('PING_USER_IDS')),
   purgeAllowedUserIds: (() => {
     const explicit = parseIdList(raw('PURGE_ALLOWED_USER_IDS'));
     return explicit.length > 0 ? explicit : parseIdList(raw('PING_USER_IDS'));
   })(),
+  queueAdminUserIds: (() => {
+    const explicit = parseIdList(raw('QUEUE_ADMIN_USER_IDS'));
+    if (explicit.length > 0) return explicit;
+    const purge = parseIdList(raw('PURGE_ALLOWED_USER_IDS'));
+    return purge.length > 0 ? purge : parseIdList(raw('PING_USER_IDS'));
+  })(),
+  upstashUrl: raw('UPSTASH_REDIS_REST_URL'),
+  upstashToken: raw('UPSTASH_REDIS_REST_TOKEN'),
   pingMessage: raw('ORDER_PING_MESSAGE', 'New order received!'),
   ticketChannelPattern: parseTicketPattern(raw('TICKET_CHANNEL_REGEX')),
   responseDelaySeconds: Math.min(60, parseNonNegativeNumber(raw('TICKET_RESPONSE_DELAY_SECONDS'), 5)),
@@ -76,6 +85,11 @@ export function validateConfig() {
   if (config.purgeAllowedUserIds.length === 0) {
     console.warn(
       '[config] No PING_USER_IDS or PURGE_ALLOWED_USER_IDS set — /purge will reject every user.',
+    );
+  }
+  if (config.queueAdminUserIds.length === 0) {
+    console.warn(
+      '[config] No PING_USER_IDS, PURGE_ALLOWED_USER_IDS or QUEUE_ADMIN_USER_IDS set — queue commands will reject every user.',
     );
   }
 

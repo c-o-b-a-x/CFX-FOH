@@ -1,6 +1,6 @@
 # Ticket Order Bot
 
-Watches for new `Ticket-1234` style channels, prompts the customer with an order form, parses their reply (text **and** attached images), and posts a neat order summary in a staff channel with a ping.
+Watches for new `Ticket-1234` style channels, prompts the customer with an order form, parses their reply (text **and** attached images), posts a neat order summary in a staff channel with a ping, and keeps a live order queue with priority customers.
 
 ## How it works
 
@@ -12,7 +12,8 @@ Watches for new `Ticket-1234` style channels, prompts the customer with an order
    - extra labelled answers under "Additional information",
    - the images attached directly to the order message (so they survive ticket deletion),
    - a ping for the configured roles/users.
-5. The ticket gets a ✅ confirmation with the order reference.
+5. The ticket gets a ✅ confirmation with the order reference and the customer's queue position.
+6. The customer is added to the live queue embed in `QUEUE_CHANNEL_ID` (falls back to the order channel). Priority customers are marked with ⭐ and always sit above normal customers.
 
 If required fields are missing, the bot replies in the ticket with what is still needed and keeps listening. The form prompt expires after `FORM_TIMEOUT_MINUTES` of inactivity.
 
@@ -120,6 +121,10 @@ On every platform, set the variables from `.env.example` in the host's secret/en
 | `PING_ROLE_IDS` | empty | Comma-separated role IDs pinged on every order |
 | `PING_USER_IDS` | empty | Comma-separated user IDs pinged on every order |
 | `PURGE_ALLOWED_USER_IDS` | empty (uses `PING_USER_IDS`) | User IDs allowed to run `/purge` |
+| `QUEUE_CHANNEL_ID` | empty (uses `ORDER_CHANNEL_ID`) | Channel where the live queue embed is posted |
+| `QUEUE_ADMIN_USER_IDS` | empty (uses `PURGE_ALLOWED_USER_IDS`, then `PING_USER_IDS`) | User IDs allowed to run `/priority` and `/queue` |
+| `UPSTASH_REDIS_REST_URL` | empty | Upstash Redis REST URL for persistent queue state |
+| `UPSTASH_REDIS_REST_TOKEN` | empty | Upstash Redis REST token |
 | `ORDER_PING_MESSAGE` | `New order received!` | Text that accompanies the ping |
 | `TICKET_CHANNEL_REGEX` | `^ticket-\d{4}$` | Channel name pattern (case-insensitive) |
 | `TICKET_RESPONSE_DELAY_SECONDS` | `5` | Wait before posting the form so ticket-tool controls appear first (max 60, `0` disables) |
@@ -143,6 +148,35 @@ Mass deletes recent messages in the current channel, or in the channel you pick.
 Only user IDs in `PURGE_ALLOWED_USER_IDS` can run it (falls back to `PING_USER_IDS`, i.e. the users mentioned for new orders). The reply is ephemeral, so it is not caught in the purge.
 
 Discord only lets bots bulk-delete messages younger than 14 days; older messages are skipped and reported. The bot needs **Manage Messages** and **Read Message History** in the target channel. Commands are registered per server on startup, which requires the `applications.commands` invite scope.
+
+### `/priority`
+
+Manage which customers jump the queue. Only `QUEUE_ADMIN_USER_IDS` can run it.
+
+- `/priority add user:@customer` — grants priority. If there are already priority customers, the new one is placed immediately after them. If the customer is not queued yet, the grant is saved and applied when they order.
+- `/priority remove user:@customer` — removes priority and moves them to the top of the normal queue.
+- `/priority list` — shows priority customers and grants that haven't ordered yet.
+
+Multiple customers can have priority. The queue embed marks each with ⭐.
+
+### `/queue`
+
+Manage the queue itself. Same staff allowlist as `/priority`.
+
+- `/queue list` — ephemeral copy of the queue.
+- `/queue refresh` — re-renders the queue embed.
+- `/queue remove user:@customer` — removes a completed/cancelled customer from the queue. Their priority grant is kept for future orders.
+
+## Order queue
+
+The queue is stored as a single editable embed in `QUEUE_CHANNEL_ID`; the bot never posts a new one per update. Order:
+
+1. Priority customers, in the order they received priority (newest priority sits after the existing priority block).
+2. Normal customers, in arrival order.
+
+Customers are added automatically when their order is submitted. The ticket confirmation shows the queue position at that moment. Removing a customer from the queue does not remove their priority grant.
+
+Persistence uses **Upstash Redis** (free tier, REST API). Without `UPSTASH_REDIS_REST_URL`/`TOKEN` the bot falls back to `data/queue.json`, which is lost whenever the host restarts — set up Upstash for anything beyond local testing.
 
 ## Customising the form
 

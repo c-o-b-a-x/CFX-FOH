@@ -8,6 +8,7 @@ import {
   SlashCommandBuilder,
 } from 'discord.js';
 import { config } from './config.js';
+import { buildQueueEmbed } from './messages.js';
 
 const MAX_PURGE = 1_000;
 const BULK_LIMIT = 100;
@@ -32,14 +33,59 @@ export const purgeCommand = new SlashCommandBuilder()
       .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement),
   );
 
+export const priorityCommand = new SlashCommandBuilder()
+  .setName('priority')
+  .setDescription('Manage queue priority for customers')
+  .setContexts(InteractionContextType.Guild)
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('add')
+      .setDescription('Give a customer queue priority')
+      .addUserOption((option) =>
+        option.setName('user').setDescription('The customer').setRequired(true),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('remove')
+      .setDescription('Remove a customer’s queue priority')
+      .addUserOption((option) =>
+        option.setName('user').setDescription('The customer').setRequired(true),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand.setName('list').setDescription('List customers with priority'),
+  );
+
+export const queueCommand = new SlashCommandBuilder()
+  .setName('queue')
+  .setDescription('Manage the order queue')
+  .setContexts(InteractionContextType.Guild)
+  .addSubcommand((subcommand) =>
+    subcommand
+      .setName('remove')
+      .setDescription('Remove a customer from the queue')
+      .addUserOption((option) =>
+        option.setName('user').setDescription('The customer').setRequired(true),
+      ),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand.setName('refresh').setDescription('Refresh the queue embed'),
+  )
+  .addSubcommand((subcommand) =>
+    subcommand.setName('list').setDescription('Show the current queue'),
+  );
+
 export function registerCommands(client) {
+  const commands = [purgeCommand, priorityCommand, queueCommand];
+
   const registerForGuild = async (guild) => {
     try {
-      await guild.commands.set([purgeCommand]);
-      console.log(`[commands] Registered /purge in ${guild.name}`);
+      await guild.commands.set(commands);
+      console.log(`[commands] Registered /purge, /priority and /queue in ${guild.name}`);
     } catch (error) {
       console.error(
-        `[commands] Could not register /purge in ${guild.name}: ${error.message}. ` +
+        `[commands] Could not register commands in ${guild.name}: ${error.message}. ` +
           'Re-invite the bot with the applications.commands scope.',
       );
     }
@@ -128,6 +174,197 @@ export async function handlePurge(interaction) {
       .editReply({ content: `Purge failed: ${error.message}` })
       .catch(() => {});
   }
+}
+
+export async function handlePriority(interaction, queueService) {
+  if (await denyIfNotQueueAdmin(interaction)) return;
+  if (await queueUnavailable(interaction, queueService)) return;
+
+  const subcommand = interaction.options.getSubcommand();
+
+  if (subcommand === 'list') {
+    const { queued, reserved } = queueService.getPrioritySummary();
+    const lines = [];
+
+    if (queued.length > 0) {
+      lines.push('**Priority customers in the queue**');
+      for (const item of queued.slice(0, 25)) {
+        lines.push(`⭐ **#${item.position}** <@${item.entry.userId}>`);
+      }
+      if (queued.length > 25) lines.push(`…and ${queued.length - 25} more.`);
+    }
+
+    if (reserved.length > 0) {
+      if (lines.length > 0) lines.push('');
+      lines.push('**Priority granted (not queued yet)**');
+      const shown = reserved.slice(0, 25).map((id) => `<@${id}>`);
+      if (reserved.length > 25) shown.push(`…and ${reserved.length - 25} more.`);
+      lines.push(shown.join(', '));
+    }
+
+    if (lines.length === 0) lines.push('No customers have queue priority yet.');
+
+    await interaction
+      .reply({
+        content: lines.join('\n'),
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    const user = interaction.options.getUser('user', true);
+    if (user.bot) {
+      await interaction.editReply({
+        content: 'Bots cannot be queued.',
+        allowedMentions: { parse: [] },
+      });
+      return;
+    }
+
+    if (subcommand === 'add') {
+      const result = await queueService.addPriority(user.id);
+      let content;
+      if (!result?.added) {
+        content = `${user} already has queue priority.`;
+      } else if (result.queued) {
+        content = `⭐ Priority granted to ${user}. They are now **#${result.position}** in the queue, after the existing priority customers.`;
+      } else {
+        content =
+          `⭐ Priority granted to ${user}. They are not in the queue yet; when they order, ` +
+          'they will be placed after the current priority customers.';
+      }
+      await interaction.editReply({ content, allowedMentions: { parse: [] } });
+      return;
+    }
+
+    if (subcommand === 'remove') {
+      const result = await queueService.removePriority(user.id);
+      let content;
+      if (!result?.removed) {
+        content = `${user} does not have queue priority.`;
+      } else if (result.queued) {
+        content = `Priority removed from ${user}. They moved to **#${result.position}** at the front of the normal queue.`;
+      } else {
+        content = `Priority removed from ${user}.`;
+      }
+      await interaction.editReply({ content, allowedMentions: { parse: [] } });
+    }
+  } catch (error) {
+    console.error(`[priority] ${interaction.user.tag}: ${error.message}`);
+    await interaction
+      .editReply({
+        content: `Could not update priority: ${error.message}`,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+  }
+}
+
+export async function handleQueue(interaction, queueService) {
+  if (await denyIfNotQueueAdmin(interaction)) return;
+  if (await queueUnavailable(interaction, queueService)) return;
+
+  const subcommand = interaction.options.getSubcommand();
+
+  if (subcommand === 'list') {
+    const snapshot = queueService.getSnapshot();
+    const embed = buildQueueEmbed({
+      color: config.embedColor,
+      entries: snapshot.entries,
+      priorityUserIds: snapshot.priorityUserIds,
+      updatedAt: snapshot.updatedAt,
+    });
+
+    await interaction
+      .reply({
+        embeds: [embed],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+    return;
+  }
+
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  try {
+    if (subcommand === 'refresh') {
+      await queueService.refreshNow();
+      await interaction.editReply({ content: 'Queue refreshed.', allowedMentions: { parse: [] } });
+      return;
+    }
+
+    if (subcommand === 'remove') {
+      const user = interaction.options.getUser('user', true);
+      const result = await queueService.removeUser(user.id);
+      const content = result?.removed
+        ? `Removed ${user} from the queue.${result.priority ? ' Their priority is still active for future orders.' : ''}`
+        : `${user} is not in the queue.`;
+      await interaction.editReply({ content, allowedMentions: { parse: [] } });
+    }
+  } catch (error) {
+    console.error(`[queue] ${interaction.user.tag}: ${error.message}`);
+    await interaction
+      .editReply({
+        content: `Could not update the queue: ${error.message}`,
+        allowedMentions: { parse: [] },
+      })
+      .catch(() => {});
+  }
+}
+
+async function denyIfNotQueueAdmin(interaction) {
+  if (!interaction.inGuild()) {
+    await interaction
+      .reply({
+        content: 'This command only works inside a server.',
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => {});
+    return true;
+  }
+
+  if (!config.queueAdminUserIds.includes(interaction.user.id)) {
+    await interaction
+      .reply({
+        content: 'You are not allowed to use this command.',
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => {});
+    return true;
+  }
+
+  return false;
+}
+
+async function queueUnavailable(interaction, queueService) {
+  if (!queueService?.enabled) {
+    await interaction
+      .reply({
+        content:
+          'The queue is not configured. Set QUEUE_CHANNEL_ID (or ORDER_CHANNEL_ID) on the host.',
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => {});
+    return true;
+  }
+
+  if (!queueService.ready) {
+    await interaction
+      .reply({
+        content: 'Queue storage is unavailable right now. Check the bot logs and restart the service.',
+        flags: MessageFlags.Ephemeral,
+      })
+      .catch(() => {});
+    return true;
+  }
+
+  return false;
 }
 
 /**
