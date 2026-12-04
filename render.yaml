@@ -1,0 +1,22 @@
+# Render Blueprint: free web service + public health endpoint.
+# The bot itself needs no inbound traffic, but Render free web services spin
+# down after 15 minutes without requests, so an external uptime monitor pings
+# /health every 5 minutes.
+
+services:
+  - type: web
+    name: ticket-order-bot
+    runtime: node
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: ORDER_CHANNEL_ID
+        sync: false
+      - key: PING_USER_IDS
+        sync: false

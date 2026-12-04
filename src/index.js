@@ -1,3 +1,4 @@
+import http from 'node:http';
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { config, validateConfig } from './config.js';
 import { handlePurge, registerCommands } from './commands.js';
@@ -20,6 +21,29 @@ const client = new Client({
 
 registerTicketHandlers(client);
 registerCommands(client);
+
+// Render (and similar PaaS hosts) provide a PORT and expect the service to
+// answer HTTP health checks. The bot itself needs no web traffic.
+const port = Number(process.env.PORT);
+let healthServer = null;
+
+if (Number.isInteger(port) && port > 0) {
+  healthServer = http.createServer((request, response) => {
+    if (request.url === '/' || request.url === '/health') {
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(
+        JSON.stringify({ ok: true, bot: client.isReady() ? 'ready' : 'starting' }),
+      );
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('Not found');
+  });
+
+  healthServer.listen(port, '0.0.0.0', () => {
+    console.log(`[http] Health server listening on port ${port}`);
+  });
+}
 
 client.on(Events.InteractionCreate, (interaction) => {
   if (interaction.isChatInputCommand() && interaction.commandName === 'purge') {
@@ -44,6 +68,7 @@ process.on('unhandledRejection', (reason) => {
 async function shutdown(signal) {
   console.log(`[shutdown] ${signal} received, disconnecting…`);
   await client.destroy();
+  healthServer?.close();
   process.exit(0);
 }
 
