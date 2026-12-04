@@ -8,7 +8,7 @@ import {
   SlashCommandBuilder,
 } from 'discord.js';
 import { config } from './config.js';
-import { buildQueueEmbed } from './messages.js';
+import { buildPaymentEmbed, buildQueueEmbed } from './messages.js';
 
 const MAX_PURGE = 1_000;
 const BULK_LIMIT = 100;
@@ -76,13 +76,18 @@ export const queueCommand = new SlashCommandBuilder()
     subcommand.setName('list').setDescription('Show the current queue'),
   );
 
+export const payCommand = new SlashCommandBuilder()
+  .setName('pay')
+  .setDescription('Show the payment methods for your order')
+  .setContexts(InteractionContextType.Guild);
+
 export function registerCommands(client) {
-  const commands = [purgeCommand, priorityCommand, queueCommand];
+  const commands = [purgeCommand, priorityCommand, queueCommand, payCommand];
 
   const registerForGuild = async (guild) => {
     try {
       await guild.commands.set(commands);
-      console.log(`[commands] Registered /purge, /priority and /queue in ${guild.name}`);
+      console.log(`[commands] Registered /purge, /priority, /queue and /pay in ${guild.name}`);
     } catch (error) {
       console.error(
         `[commands] Could not register commands in ${guild.name}: ${error.message}. ` +
@@ -318,8 +323,18 @@ export async function handleQueue(interaction, queueService) {
   }
 }
 
-async function denyIfNotQueueAdmin(interaction) {
-  if (!interaction.inGuild()) {
+export async function handlePay(interaction) {
+  const embed = buildPaymentEmbed({
+    color: config.embedColor,
+    cashappTag: config.cashappTag,
+  });
+
+  await interaction
+    .reply({ embeds: [embed], allowedMentions: { parse: [] } })
+    .catch(() => {});
+}
+
+async function denyIfNotQueueAdmin(interaction) {  if (!interaction.inGuild()) {
     await interaction
       .reply({
         content: 'This command only works inside a server.',

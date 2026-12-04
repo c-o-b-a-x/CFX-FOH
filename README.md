@@ -125,6 +125,7 @@ On every platform, set the variables from `.env.example` in the host's secret/en
 | `QUEUE_ADMIN_USER_IDS` | empty (uses `PURGE_ALLOWED_USER_IDS`, then `PING_USER_IDS`) | User IDs allowed to run `/priority` and `/queue` |
 | `UPSTASH_REDIS_REST_URL` | empty | Upstash Redis REST URL for persistent queue state |
 | `UPSTASH_REDIS_REST_TOKEN` | empty | Upstash Redis REST token |
+| `CASHAPP_TAG` | empty | CashApp cashtag shown by `/pay` (with or without `$`) |
 | `ORDER_PING_MESSAGE` | `New order received!` | Text that accompanies the ping |
 | `TICKET_CHANNEL_REGEX` | `^ticket-\d{4}$` | Channel name pattern (case-insensitive) |
 | `TICKET_RESPONSE_DELAY_SECONDS` | `5` | Wait before posting the form so ticket-tool controls appear first (max 60, `0` disables) |
@@ -148,6 +149,10 @@ Mass deletes recent messages in the current channel, or in the channel you pick.
 Only user IDs in `PURGE_ALLOWED_USER_IDS` can run it (falls back to `PING_USER_IDS`, i.e. the users mentioned for new orders). The reply is ephemeral, so it is not caught in the purge.
 
 Discord only lets bots bulk-delete messages younger than 14 days; older messages are skipped and reported. The bot needs **Manage Messages** and **Read Message History** in the target channel. Commands are registered per server on startup, which requires the `applications.commands` invite scope.
+
+### `/pay`
+
+Shows an embed with the accepted payment method. Currently this is the CashApp account set in `CASHAPP_TAG`. The embed includes a copyable `$cashtag` and a link to the CashApp profile, plus a reminder to put the ticket number in the payment note. Available to everyone.
 
 ### `/priority`
 

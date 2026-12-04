@@ -60,6 +60,7 @@ export const config = {
   })(),
   upstashUrl: raw('UPSTASH_REDIS_REST_URL'),
   upstashToken: raw('UPSTASH_REDIS_REST_TOKEN'),
+  cashappTag: raw('CASHAPP_TAG').replace(/^\$/, '').trim(),
   pingMessage: raw('ORDER_PING_MESSAGE', 'New order received!'),
   ticketChannelPattern: parseTicketPattern(raw('TICKET_CHANNEL_REGEX')),
   responseDelaySeconds: Math.min(60, parseNonNegativeNumber(raw('TICKET_RESPONSE_DELAY_SECONDS'), 5)),
@@ -91,6 +92,9 @@ export function validateConfig() {
     console.warn(
       '[config] No PING_USER_IDS, PURGE_ALLOWED_USER_IDS or QUEUE_ADMIN_USER_IDS set — queue commands will reject every user.',
     );
+  }
+  if (!config.cashappTag) {
+    console.warn('[config] CASHAPP_TAG is not set — /pay will show no payment method.');
   }
 
   if (problems.length > 0) {

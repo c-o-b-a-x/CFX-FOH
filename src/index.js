@@ -2,6 +2,7 @@ import http from 'node:http';
 import { Client, Events, GatewayIntentBits } from 'discord.js';
 import { config, validateConfig } from './config.js';
 import {
+  handlePay,
   handlePriority,
   handlePurge,
   handleQueue,
@@ -68,6 +69,8 @@ client.on(Events.InteractionCreate, (interaction) => {
     void handlePriority(interaction, queueService);
   } else if (interaction.commandName === 'queue') {
     void handleQueue(interaction, queueService);
+  } else if (interaction.commandName === 'pay') {
+    void handlePay(interaction);
   }
 });
 

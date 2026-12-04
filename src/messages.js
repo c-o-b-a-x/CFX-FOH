@@ -164,6 +164,35 @@ export function buildQueueEmbed({ color, entries, priorityUserIds, updatedAt }) 
   return embed.setTimestamp(updatedAt ? new Date(updatedAt) : new Date());
 }
 
+export function buildPaymentEmbed({ color, cashappTag }) {
+  const tag = String(cashappTag ?? '').replace(/^\$/, '').trim();
+
+  const embed = new EmbedBuilder()
+    .setColor(color)
+    .setTitle('💳 Payment Methods')
+    .setDescription(
+      'Pay for your order using the method below. Include your ticket number in the payment note so we can match it.',
+    )
+    .setFooter({
+      text: 'Only pay through the methods listed here. Staff will never ask for your password or 2FA code.',
+    })
+    .setTimestamp();
+
+  if (tag) {
+    embed.addFields({
+      name: 'CashApp',
+      value: `**$${tag}**\n[Open CashApp](https://cash.app/$${encodeURIComponent(tag)})`,
+    });
+  } else {
+    embed.addFields({
+      name: 'CashApp',
+      value: 'No CashApp account is configured yet. Please ask a team member.',
+    });
+  }
+
+  return embed;
+}
+
 export function buildTimeoutEmbed({ color, timeoutLabel }) {
   return new EmbedBuilder()
     .setColor(color)
